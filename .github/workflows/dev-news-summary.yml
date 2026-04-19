@@ -1,0 +1,78 @@
+name: Daily Dev News AI Summary
+
+on:
+  schedule:
+    # 7h sáng giờ VN là 0h sáng giờ UTC
+    - cron: '0 0 * * *'
+  workflow_dispatch: # Cho phép chạy tay (manual)
+
+jobs:
+  summary-news:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.10'
+
+      - name: Install dependencies
+        run: pip install requests
+
+      - name: Fetch and Summary News
+        env:
+          MINIMAX_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
+          MINIMAX_GROUP_ID: ${{ secrets.MINIMAX_GROUP_ID }}
+        run: |
+          python - <<EOF
+          import requests
+          import os
+          import json
+
+          api_key = os.getenv("MINIMAX_API_KEY")
+          group_id = os.getenv("MINIMAX_GROUP_ID")
+          
+          # Cấu hình API MiniMax (Sử dụng Model M2.5/abab6.5 hoặc tương đương có search)
+          # Lưu ý: Endpoint có thể thay đổi tùy theo version của MiniMax
+          url = f"https://api.minimax.chat/v1/text/chatcompletion_v2?GroupId={group_id}"
+          
+          headers = {
+              "Authorization": f"Bearer {api_key}",
+              "Content-Type": "application/json"
+          }
+
+          payload = {
+              "model": "abab6.5s-chat", # Hoặc model m2.5 cụ thể bạn muốn dùng
+              "messages": [
+                  {
+                      "role": "system",
+                      "content": "Bạn là một chuyên gia tổng hợp tin tức công nghệ. Hãy sử dụng công cụ tìm kiếm để tìm các tin tức mới nhất trong 24h qua từ dev.to, Hashnode và TechCrunch."
+                  },
+                  {
+                      "role": "user",
+                      "content": "Hãy tổng hợp 5 tin tức hot nhất về lập trình/AI ngày hôm nay. Trình bày dưới dạng Markdown đẹp mắt, có tiêu đề, tóm tắt ngắn và link nguồn."
+                  }
+              ],
+              "tools": [{"type": "web_search"}] # Kích hoạt tính năng tìm kiếm internet
+          }
+
+          try:
+              response = requests.post(url, headers=headers, json=payload)
+              data = response.json()
+              
+              # Lấy nội dung phản hồi từ AI
+              summary_content = data['choices'][0]['message']['content']
+              
+              # Ghi vào file Summary của GitHub Action Detail
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as f:
+                  f.write(f"## 🚀 Bản Tin Dev Sáng Nay ({os.environ.get('GITHUB_RUN_ID')})\n")
+                  f.write(summary_content)
+                  f.write("\n\n---\n*Nội dung được tổng hợp tự động bởi MiniMax M2.5*")
+                  
+          except Exception as e:
+              print(f"Error: {e}")
+              with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as f:
+                  f.write(f"❌ Có lỗi xảy ra khi gọi AI: {str(e)}")
+          EOF
